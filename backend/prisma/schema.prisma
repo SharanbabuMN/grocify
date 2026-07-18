@@ -1,0 +1,582 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------
+// ENUMS
+// ----------------------------------------
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  LOCKED
+}
+
+enum CustomerStatus {
+  ACTIVE
+  BLOCKED
+  INACTIVE
+  DELETED
+}
+
+enum TransactionType {
+  OPENING_BALANCE
+  CREDIT
+  PAYMENT
+  ADJUSTMENT
+  REVERSAL
+  PENALTY
+  WRITE_OFF
+  INTEREST
+}
+
+enum AccountType {
+  CREDIT
+  WALLET
+  LOAN
+  STORE_CREDIT
+}
+
+enum ReminderStatus {
+  PENDING
+  QUEUED
+  SENT
+  FAILED
+  COMPLETED
+  EXPIRED
+}
+
+enum CollectionStatus {
+  ACTIVE
+  PAID
+  OVERDUE
+  CLOSED
+}
+
+enum QueueStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum NotificationChannel {
+  SMS
+  EMAIL
+  WHATSAPP
+}
+
+enum CreditSaleStatus {
+  PENDING
+  APPROVED
+  CANCELLED
+  REVERSED
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  PAYPAL
+}
+
+enum PaymentLinkStatus {
+  PENDING
+  EXPIRED
+  COMPLETED
+}
+
+// ----------------------------------------
+// MODELS
+// ----------------------------------------
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  users           User[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String   @id @default(uuid()) @db.Uuid
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  role       Role       @relation(fields: [roleId], references: [id])
+  permission Permission @relation(fields: [permissionId], references: [id])
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  name         String
+  email        String     @unique
+  phone        String?    @unique
+  passwordHash String     @map("password_hash")
+  status       UserStatus @default(ACTIVE)
+  lastLogin           DateTime?  @map("last_login")
+  lastLoginIp         String?    @map("last_login_ip")
+  lastUserAgent       String?    @map("last_user_agent")
+  roleId       String     @map("role_id") @db.Uuid
+  createdAt           DateTime   @default(now()) @map("created_at")
+  updatedAt           DateTime   @updatedAt @map("updated_at")
+  deletedAt           DateTime?  @map("deleted_at")
+  deletedBy           String?    @map("deleted_by") @db.Uuid
+  failedLoginAttempts Int        @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime?  @map("locked_until")
+
+  role                Role                  @relation(fields: [roleId], references: [id])
+  auditLogs           AuditLog[]
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  ledgerEntries       LedgerEntry[]
+  receivedPayments    Payment[]
+
+  @@map("users")
+}
+
+model TrustLevel {
+  id                  String   @id @default(uuid()) @db.Uuid
+  name                String   @unique
+  description         String?
+  creditLimit         Decimal  @map("credit_limit") @db.Decimal(12, 2)
+  bufferAmount        Decimal  @map("buffer_amount") @db.Decimal(12, 2)
+  paymentDeadlineDays Int      @map("payment_deadline_days")
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+  deletedAt           DateTime? @map("deleted_at")
+  deletedBy           String?   @map("deleted_by") @db.Uuid
+
+  customers Customer[]
+
+  @@map("trust_levels")
+}
+
+model Store {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  deletedBy   String?   @map("deleted_by") @db.Uuid
+
+  settings  SystemSettings[]
+  customers Customer[]
+  sequences Sequence[]
+  accounts  Account[]
+  ledgerEntries LedgerEntry[]
+  creditSales   CreditSale[]
+  payments      Payment[]
+  collectionPolicies CollectionPolicy[]
+
+  @@map("stores")
+}
+
+model SystemSettings {
+  id          String   @id @default(uuid()) @db.Uuid
+  storeId     String   @map("store_id") @db.Uuid
+  key         String
+  value       String   @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@unique([storeId, key])
+  @@map("system_settings")
+}
+
+model Sequence {
+  id        String   @id @default(uuid()) @db.Uuid
+  storeId   String   @map("store_id") @db.Uuid
+  name      String
+  value     Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@unique([storeId, name])
+  @@map("sequences")
+}
+
+model Customer {
+  id             String         @id @default(uuid()) @db.Uuid
+  storeId        String         @map("store_id") @db.Uuid
+  customerCode   String         @unique @map("customer_code")
+  name           String
+  phone          String
+  alternatePhone String?        @map("alternate_phone")
+  email          String?
+  addressLine1   String?        @map("address_line1")
+  addressLine2   String?        @map("address_line2")
+  city           String?
+  state          String?
+  postalCode     String?        @map("postal_code")
+  country        String?
+  trustLevelId   String         @map("trust_level_id") @db.Uuid
+  status         CustomerStatus @default(ACTIVE)
+  notes          String?
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  deletedAt      DateTime?      @map("deleted_at")
+  deletedBy      String?        @map("deleted_by") @db.Uuid
+
+  store         Store          @relation(fields: [storeId], references: [id])
+  trustLevel    TrustLevel     @relation(fields: [trustLevelId], references: [id])
+  account       Account?
+  ledgerEntries LedgerEntry[]
+  payments      Payment[]
+  paymentLinks  PaymentLink[]
+  creditSales   CreditSale[]
+  notifications NotificationQueue[]
+  overrideLogs  OverrideLog[]
+  collectionSchedules CollectionSchedule[]
+  customerEvents      CustomerEvent[]
+
+  @@index([customerCode])
+  @@unique([storeId, phone])
+  @@index([trustLevelId])
+  @@index([status])
+  @@map("customers")
+}
+
+model Account {
+  id              String         @id @default(uuid()) @db.Uuid
+  customerId      String         @unique @map("customer_id") @db.Uuid
+  storeId         String         @map("store_id") @db.Uuid
+  accountType     AccountType    @default(CREDIT) @map("account_type")
+  balance         Decimal        @default(0) @db.Decimal(12, 2)
+  currency        String         @default("INR")
+  status          CustomerStatus @default(ACTIVE)
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  store         Store         @relation(fields: [storeId], references: [id])
+  ledgerEntries LedgerEntry[]
+  creditSales   CreditSale[]
+  payments      Payment[]
+
+  @@map("accounts")
+}
+
+model LedgerEntry {
+  id              String          @id @default(uuid()) @db.Uuid
+  accountId       String          @map("account_id") @db.Uuid
+  customerId      String          @map("customer_id") @db.Uuid
+  storeId         String          @map("store_id") @db.Uuid
+  transactionType TransactionType @map("transaction_type")
+  amount          Decimal         @db.Decimal(12, 2)
+  balanceBefore   Decimal         @map("balance_before") @db.Decimal(12, 2)
+  balanceAfter    Decimal         @map("balance_after") @db.Decimal(12, 2)
+  referenceType   String          @map("reference_type")
+  referenceId     String          @map("reference_id") @db.Uuid
+  description     String?
+  performedBy     String          @map("performed_by") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  account  Account  @relation(fields: [accountId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id])
+  store    Store    @relation(fields: [storeId], references: [id])
+  performer User    @relation(fields: [performedBy], references: [id])
+
+  @@index([accountId])
+  @@index([transactionType])
+  @@index([createdAt])
+  @@map("ledger_entries")
+}
+
+model CreditSale {
+  id            String           @id @default(uuid()) @db.Uuid
+  invoiceNumber String           @unique @map("invoice_number")
+  customerId    String           @map("customer_id") @db.Uuid
+  accountId     String           @map("account_id") @db.Uuid
+  storeId       String           @map("store_id") @db.Uuid
+  saleDate      DateTime         @default(now()) @map("sale_date")
+  subtotal      Decimal          @db.Decimal(12, 2)
+  discount      Decimal          @default(0) @db.Decimal(12, 2)
+  tax           Decimal          @default(0) @db.Decimal(12, 2)
+  total         Decimal          @db.Decimal(12, 2)
+  remarks       String?          @db.Text
+  status        CreditSaleStatus @default(PENDING)
+  createdBy     String           @map("created_by") @db.Uuid
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  customer     Customer         @relation(fields: [customerId], references: [id])
+  account      Account          @relation(fields: [accountId], references: [id])
+  store        Store            @relation(fields: [storeId], references: [id])
+  items        CreditSaleItem[]
+  overrideLogs OverrideLog[]
+  collectionSchedules CollectionSchedule[]
+
+  @@index([invoiceNumber])
+  @@index([customerId])
+  @@index([saleDate])
+  @@index([createdAt])
+  @@index([status])
+  @@map("credit_sales")
+}
+
+model CreditSaleItem {
+  id          String     @id @default(uuid()) @db.Uuid
+  saleId      String     @map("sale_id") @db.Uuid
+  productName String     @map("product_name")
+  quantity    Int
+  unitPrice   Decimal    @map("unit_price") @db.Decimal(12, 2)
+  discount    Decimal    @default(0) @db.Decimal(12, 2)
+  total       Decimal    @db.Decimal(12, 2)
+
+  sale CreditSale @relation(fields: [saleId], references: [id])
+
+  @@map("credit_sale_items")
+}
+
+model Payment {
+  id               String        @id @default(uuid()) @db.Uuid
+  paymentNumber    String        @unique @map("payment_number")
+  customerId       String        @map("customer_id") @db.Uuid
+  accountId        String        @map("account_id") @db.Uuid
+  storeId          String        @map("store_id") @db.Uuid
+  paymentMethod    PaymentMethod @map("payment_method")
+  paymentStatus    PaymentStatus @default(PENDING) @map("payment_status")
+  amount           Decimal       @db.Decimal(12, 2)
+  currency         String        @default("INR")
+  paymentReference String?       @map("payment_reference")
+  gatewayReference String?       @map("gateway_reference")
+  gatewayResponse  Json?         @map("gateway_response")
+  remarks          String?
+  receivedBy       String?       @map("received_by") @db.Uuid
+  receivedAt       DateTime?     @map("received_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  customer Customer  @relation(fields: [customerId], references: [id])
+  account  Account   @relation(fields: [accountId], references: [id])
+  store    Store     @relation(fields: [storeId], references: [id])
+  receiver User?     @relation(fields: [receivedBy], references: [id])
+  paymentLinks PaymentLink[]
+
+  @@index([paymentNumber])
+  @@index([createdAt])
+  @@index([paymentStatus])
+  @@map("payments")
+}
+
+model PaymentLink {
+  id                String            @id @default(uuid()) @db.Uuid
+  customerId        String            @map("customer_id") @db.Uuid
+  paymentId         String            @map("payment_id") @db.Uuid
+  paypalOrderId     String?           @map("paypal_order_id")
+  paypalApprovalUrl String?           @map("paypal_approval_url")
+  expiresAt         DateTime          @map("expires_at")
+  status            PaymentLinkStatus @default(PENDING)
+  createdAt         DateTime          @default(now()) @map("created_at")
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  payment  Payment  @relation(fields: [paymentId], references: [id])
+
+  @@map("payment_links")
+}
+
+model CollectionPolicy {
+  id              String   @id @default(uuid()) @db.Uuid
+  storeId         String   @map("store_id") @db.Uuid
+  name            String
+  daysBeforeDue   Int?     @map("days_before_due")
+  daysAfterDue    Int?     @map("days_after_due")
+  maximumRetries  Int      @default(3) @map("maximum_retries")
+  channel         NotificationChannel
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@map("collection_policies")
+}
+
+model CollectionSchedule {
+  id              String           @id @default(uuid()) @db.Uuid
+  customerId      String           @map("customer_id") @db.Uuid
+  saleId          String           @map("sale_id") @db.Uuid
+  paymentId       String?          @map("payment_id") @db.Uuid
+  dueDate         DateTime         @map("due_date")
+  nextReminderAt  DateTime?        @map("next_reminder_at")
+  status          CollectionStatus @default(ACTIVE)
+  lastReminderAt  DateTime?        @map("last_reminder_at")
+  completedAt     DateTime?        @map("completed_at")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  customer Customer   @relation(fields: [customerId], references: [id])
+  sale     CreditSale @relation(fields: [saleId], references: [id])
+  reminders Reminder[]
+
+  @@index([status])
+  @@index([dueDate])
+  @@index([nextReminderAt])
+  @@map("collection_schedules")
+}
+
+model Reminder {
+  id               String         @id @default(uuid()) @db.Uuid
+  scheduleId       String         @map("schedule_id") @db.Uuid
+  notificationId   String?        @map("notification_id") @db.Uuid
+  channel          NotificationChannel
+  status           ReminderStatus @default(PENDING)
+  attempt          Int            @default(1)
+  message          String         @db.Text
+  providerResponse Json?          @map("provider_response")
+  sentAt           DateTime?      @map("sent_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  schedule         CollectionSchedule @relation(fields: [scheduleId], references: [id])
+  notification     NotificationQueue? @relation(fields: [notificationId], references: [id])
+
+  @@index([status])
+  @@map("reminders")
+}
+
+model NotificationQueue {
+  id           String      @id @default(uuid()) @db.Uuid
+  customerId   String      @map("customer_id") @db.Uuid
+  type         String
+  recipient    String
+  payload      Json
+  priority     Int         @default(0)
+  scheduledAt  DateTime    @map("scheduled_at")
+  status       QueueStatus @default(PENDING)
+  retryCount   Int         @default(0) @map("retry_count")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  customer     Customer    @relation(fields: [customerId], references: [id])
+  reminders    Reminder[]
+
+  @@index([status])
+  @@index([scheduledAt])
+  @@map("notification_queue")
+}
+
+model OverrideLog {
+  id                 String   @id @default(uuid()) @db.Uuid
+  saleId             String   @map("sale_id") @db.Uuid
+  customerId         String   @map("customer_id") @db.Uuid
+  approvedBy         String   @map("approved_by") @db.Uuid
+  reason             String?
+  amountExceeded     Decimal  @map("amount_exceeded") @db.Decimal(12, 2)
+  oldAvailableCredit Decimal  @map("old_available_credit") @db.Decimal(12, 2)
+  newOutstanding     Decimal  @map("new_outstanding") @db.Decimal(12, 2)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  customer Customer   @relation(fields: [customerId], references: [id])
+  sale     CreditSale @relation(fields: [saleId], references: [id])
+
+  @@map("override_logs")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  action     String
+  entityName String   @map("entity_name")
+  entityId   String   @map("entity_id") @db.Uuid
+  oldValue   Json?    @map("old_value")
+  newValue   Json?    @map("new_value")
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([entityName, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model RefreshToken {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  tokenHash   String    @map("token_hash")
+  expiresAt   DateTime  @map("expires_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  revokedAt   DateTime? @map("revoked_at")
+  userAgent   String?   @map("user_agent")
+  ipAddress   String?   @map("ip_address")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  usedAt    DateTime? @map("used_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("password_reset_tokens")
+}
+
+model CustomerEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  customerId  String   @map("customer_id") @db.Uuid
+  type        String
+  title       String
+  description String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([createdAt])
+  @@map("customer_events")
+}

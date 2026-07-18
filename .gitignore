@@ -1,0 +1,17 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Environment files anywhere
+**/.env
+**/.env.*
+
+# Logs
+*.log
+
+# Build output
+coverage/
